@@ -1,6 +1,6 @@
 # DIALOCK — Product Specification & Phase 1 Architecture
 
-**Version:** 1.2 (as-built, deployed) · **Status:** Phase 1 implemented · **Auth model:** Dial-only (owner-approved Option B)
+**Version:** 1.3 (as-built, second lock added) · **Status:** Phase 1 implemented · **Auth model:** Dial-only (owner-approved Option B)
 
 This document is the single source of truth for what DIALOCK is, how it is built, and what it
 does and does not protect. It matches the code in this repository. Where the code is the
@@ -88,6 +88,7 @@ refreshes → Recovery Key remains available.
 | E — Credential detail | inside `vault.js` | Fields, reveal, copy, favourite, edit, delete confirm |
 | F — Add/Edit | `js/screens/entryForm.js` | Validation, generator, strength meter, duplicates, unsaved-changes guard |
 | G — Generator | `js/screens/generatorScreen.js` | Length, charset toggles, ambiguous exclusion, entropy estimate |
+| B2 — Second lock | `js/screens/verify.js` | 6-digit TOTP code dialled on the dial; shares the attempt ladder |
 | H — Settings | `js/screens/settings.js` | Auto-lock, clipboard, sound, motion, backup/restore, change combination, erase, privacy |
 
 Navigation is a hash-free internal router (`js/core/router.js`). Private routes are unreachable
@@ -205,6 +206,36 @@ and any other unlocked tab relocks. Locking wipes the in-memory credential buffe
 **Attempt throttling.** Failures are counted in IndexedDB (`failedAttempts`, `lockoutUntil`) so a
 refresh does not reset them. Delays: 5 → 30 s, 10 → 5 min, 20 → 30 min, 50 → 4 h. The lockout
 screen shows a live countdown and still offers Recovery Key entry.
+
+**Second lock — authenticator step (implemented, optional).**
+
+The owner asked for "an authenticator like Google Authenticator after a while", with the hard
+constraint that no backend may be added. A server-verified second factor is impossible without one,
+so DIALOCK implements the strongest honest local equivalent and labels it as such.
+
+*Mechanism.* After the 4th combination stop the VEK is proven but **not** loaded into the session.
+A second dial (`js/screens/verify.js`) asks for a 6-digit TOTP code, dialled digit by digit on the
+same mechanism. Only when six digits are committed does `beginSession(vek)` run and the door
+sequence start. Wrong codes share the combination's attempt ladder.
+
+*Enrolment without a backend.* The user adds the account manually in their own app (*Enter a setup
+key*, 16 characters of their choosing, time-based) and dials the first code to confirm. **No QR
+code** — that would expose the secret to extensions and cameras. DIALOCK stores only an opaque app
+label (`totpLabel`). It stores no secret, no seed, no `otpauth://` URI, and no code. It cannot
+verify a code, because verifying requires the secret, and holding the secret would make the lock a
+liability. Test `no … secret` asserts the settings blob contains no key material.
+
+*What it is worth.* It gates a local attacker who knows the combination but lacks the phone. It adds
+**nothing** to offline decryption strength, which remains Argon2id + combination. Losing the phone is
+recoverable via the Recovery Key, then removing the lock in Settings.
+
+*Why not time-based triggers ("after a week").* A purely client-side app has no trusted clock; any
+stored timestamp is user-editable and would either lock out legitimate users who clear storage or
+provide no real enforcement. The implemented alternative is behavioural and verifiable: **relock when
+the user returns to a tab they left open** (`confirmHiddenTab`), which is what "ask me again later"
+actually protects against.
+
+*Server-verified TOTP/WebAuthn* stays in the "needs infrastructure" column below.
 
 **Biometrics.** Deferred to Phase 1.5 by owner decision. The design constraint is recorded here for
 that work: WebAuthn / platform authenticator only, the app must never receive or store biometric
@@ -401,8 +432,8 @@ mechanical toggles with an inset track.
 **Split by what it would take to fix.**
 
 - *Phase 1 (done):* everything above that a local web app can do.
-- *Needs infrastructure:* true rate limiting, remote wipe, multi-device sync with per-device keys,
-  audit logging.
+- *Needs infrastructure:* **server-verified second factor (TOTP/WebAuthn)**, true rate limiting,
+  remote wipe, multi-device sync with per-device keys, audit logging.
 - *Needs native capabilities:* secure enclave / platform keystore for the VEK, biometric-gated key
   release, OS-level clipboard control, screenshot blocking.
 - *Needs an independent audit:* the whole cryptographic and memory-handling design. **DIALOCK has
@@ -488,7 +519,8 @@ docs/SPEC.md                This document
 | M6 Hardening | Lockout, zeroization, one-tab, CSP, tests, honest copy | Done |
 | M7 Audit | External review of crypto + memory handling | **Not started** |
 
-Release gate (met): all module imports clean, 31/31 logic checks pass, 25/25 DOM checks pass, no plaintext credential in
+Release gate (met): all 33 modules import cleanly, 32/32 logic checks pass, 29/29 DOM checks pass
+(incl. a boot of `main.js` and a zero-egress assertion), no plaintext credential in
 IndexedDB (verified by design: only `id`/`updatedAt`/`{iv,ct}` are written), CSP blocks inline and
 third-party scripts.
 
@@ -554,6 +586,9 @@ is the only place a lasting VEK copy exists.
 | D-12 | Secure Notes | Deferred; per-credential notes field covers Phase 1 |
 | D-13 | Combination length | 4 stops of 0–99 |
 | D-14 | Licence | MIT (proposed) |
+| D-15 | Authenticator step | Optional 6-digit TOTP gate, dialled on the dial. **No backend**, so no server verification; no secret stored, no QR. |
+| D-16 | Time-based re-auth | Rejected (untrusted client clock). "Relock on return from a hidden tab" implemented instead. |
+| D-17 | Local-only guarantee | Enforced by source scan + a DOM test that traps `fetch`/XHR/WebSocket/beacon and asserts zero calls. |
 
 ## Appendix B — Open items
 

@@ -12,6 +12,13 @@ import { playAccept, playReject, setAudioEnabled } from '../audio/sound.js';
 import { confirmDialog } from '../ui/modal.js';
 import { playRejectSequence } from '../anim/orchestrator.js';
 import { navigate } from '../core/router.js';
+import { totpLabel } from '../auth/totp.js';
+
+// Handoff between the combination step and the authenticator step. Lives only
+// in memory, and is dropped the moment the session locks.
+let pendingVek = null;
+export function takePendingVek() { const v = pendingVek; pendingVek = null; return v; }
+export function clearPendingVek() { pendingVek = null; }
 
 export function createEntrance() {
   const root = el('main.entrance', { id: 'screen-entrance' });
@@ -208,6 +215,13 @@ export function createEntrance() {
     try {
       const { vek } = await unlockWithCombination(entered);
       setBusy(false);
+      if (totpLabel()) {
+        // Combination is proven; now the second lock. The VEK stays out of the
+        // session until the authenticator step passes.
+        pendingVek = vek;
+        navigate('verify', { mode: 'unlock' });
+        return;
+      }
       await runOpeningSequence(vek);
     } catch (err) {
       setBusy(false);

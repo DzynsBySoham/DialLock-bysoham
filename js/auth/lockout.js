@@ -26,6 +26,11 @@ export async function recordFailure() {
   return { failed: next, until };
 }
 
+/** Count an authenticator failure on the same ladder as a bad combination. */
+export async function recordTotpFailure() {
+  return recordFailure();
+}
+
 export async function recordSuccess() {
   await metaSet('failedAttempts', 0);
   await metaSet('lockoutUntil', 0);

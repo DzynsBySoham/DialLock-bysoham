@@ -11,9 +11,19 @@ export function installLockGuards() {
   // enforce the auto-lock deadline that elapsed while the tab was hidden
   // (background timers are throttled, so we compare wall-clock idle time).
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState !== 'visible' || !isUnlocked()) return;
+    if (document.visibilityState === 'hidden') {
+      window.__dialockWasHidden = true;
+      return;
+    }
+    if (!isUnlocked()) return;
     const limit = get().settings?.autoLockMs;
-    if (limit > 0 && idleFor() > limit) endSession('hidden');
+    if (limit > 0 && idleFor() > limit) { endSession('hidden'); return; }
+    // Opt-in: an unlocked vault that was left in the background asks for the
+    // second lock before it will show anything again.
+    if (window.__dialockWasHidden && get().settings?.confirmHiddenTab && get().settings?.totpLabel) {
+      window.__dialockWasHidden = false;
+      window.__dialockRequireConfirm?.();
+    }
   });
 
   // Cross-tab coordination: only one tab may hold the vault open, because two

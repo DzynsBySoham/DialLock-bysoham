@@ -112,3 +112,46 @@
   15%{transform:translateX(-5px)}35%{transform:translateX(4px)}
   55%{transform:translateX(-3px)}75%{transform:translateX(2px)}
 }
+
+
+/* ---- Second lock: authenticator code screen (same materials, same dial) ---- */
+.verify{min-height:100vh;min-height:100dvh;display:grid;grid-template-rows:auto 1fr;
+  padding:clamp(12px,3vw,28px);gap:clamp(12px,3vh,24px);
+  background:
+    radial-gradient(1200px 600px at 50% -10%,#1b1d21 0%,transparent 60%),
+    linear-gradient(180deg,#0b0c0e 0%,#0a0a0b 60%,#08090a 100%)}
+.verify-head{display:flex;align-items:center;justify-content:space-between;gap:12px;max-width:1180px;width:100%;margin:0 auto}
+.verify-head .wordmark small{color:var(--brass)}
+.verify-body{display:grid;grid-template-columns:auto minmax(0,1fr);gap:clamp(16px,3vw,40px);
+  align-items:center;justify-items:center;max-width:1180px;width:100%;margin:0 auto}
+.verify-dial{display:grid;place-items:center}
+.verify-console{display:flex;flex-direction:column;gap:14px;align-items:center;text-align:center;max-width:460px}
+.verify-title{font-size:16px;letter-spacing:.16em;text-transform:uppercase;color:#cfd4da;font-weight:600}
+
+.code-progress{list-style:none;display:flex;gap:8px;justify-content:center;width:100%;max-width:360px}
+.code-slot{flex:1;display:grid;place-items:center;aspect-ratio:1/1.15;max-width:52px;
+  border-radius:8px;border:1px solid #2f343b;background:#14161a;transition:border-color .18s,background .18s}
+.code-slot .code-val{font-size:22px;font-weight:700;color:#6b727a;font-variant-numeric:tabular-nums}
+.code-slot[data-state="active"]{border-color:var(--brass);background:#1c1a15}
+.code-slot[data-state="active"] .code-val{color:#e8eaed}
+.code-slot[data-state="set"]{border-color:#2f5a41;background:#141c17}
+.code-slot[data-state="set"] .code-val{color:var(--lamp-green)}
+
+.totp-help{display:flex;flex-direction:column;gap:10px}
+.totp-steps{display:flex;flex-direction:column;gap:7px;padding-left:18px;list-style:decimal;
+  font-size:13px;color:#b9bfc7;line-height:1.5}
+.totp-steps strong{color:#e8eaed}
+.totp-steps code{font-family:var(--font-mono);font-size:12px;background:#181b1f;border:1px solid #2a2e34;
+  padding:1px 5px;border-radius:4px;color:var(--brass)}
+.totp-code{letter-spacing:.4em;text-align:center;font-size:18px}
+.lockout-slot{width:100%}
+
+@media (max-width:820px){
+  .verify-body{grid-template-columns:1fr;gap:8px}
+  .verify-dial .dial-svg{width:min(60vw,260px);height:min(60vw,260px)}
+  .verify .dial-readout-value{font-size:34px}
+  .verify .dial-hint{display:none}
+}
+@media (max-height:560px) and (orientation:landscape){
+  .verify-dial .dial-svg{width:min(52vh,240px);height:min(52vh,240px)}
+}

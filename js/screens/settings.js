@@ -8,6 +8,7 @@ import { rewrapForCombination } from '../auth/enroll.js';
 import { setAudioEnabled } from '../audio/sound.js';
 import { toast as t } from '../utils/dom.js';
 import { applyMotionPref, writeLocal } from '../core/prefs.js';
+import { totpLabel, openEnrolment, saveTotpLabel } from '../auth/totp.js';
 
 const AUTO_LOCK_OPTIONS = [
   [60 * 1000, '1 minute'], [5 * 60 * 1000, '5 minutes'], [15 * 60 * 1000, '15 minutes'],
@@ -116,6 +117,7 @@ export function openSettings(onChanged) {
   );
 
   const body = el('div.settings',
+    secondLockSection(onChanged),
     section('Security', autoLock, el('p.hint', {}, 'Auto-locks after this much inactivity, and whenever the tab is hidden.')),
     section('Clipboard', clip, el('p.hint', {}, 'Best-effort clearing after a copy. Requires clipboard read permission.')),
     section('Feedback', el('label.check', { for: 'set-sound' }, sound, ' Mechanical sound effects'),
@@ -126,8 +128,65 @@ export function openSettings(onChanged) {
     privacy
   );
 
-  const modal = openModal({ title: 'Settings', subtitle: 'Stored locally, encrypted with your vault.', body, size: 'lg' });
+  modal = openModal({ title: 'Settings', subtitle: 'Stored locally, encrypted with your vault.', body, size: 'lg' });
   return modal;
+}
+
+/** Optional authenticator step. Explains honestly what it can and cannot do. */
+let modal = null;
+
+function secondLockSection(onChanged) {
+  const enabled = Boolean(totpLabel());
+  const status = el('p.hint', {},
+    enabled
+      ? `Active — using ${totpLabel()}. The dial will ask for a 6-digit code before the vault opens.`
+      : 'Off. The vault opens with the combination alone.');
+
+  const reopen = () => { modal?.close('refresh'); openSettings(onChanged); };
+  const toggle = el('button.btn', { type: 'button' }, enabled ? 'Change authenticator' : 'Add authenticator step');
+  on(toggle, 'click', () => {
+    openEnrolment({ onDone: () => { onChanged?.(); reopen(); } });
+  });
+
+  const remove = el('button.btn.btn-danger', { type: 'button' }, 'Remove second lock');
+  remove.style.display = enabled ? '' : 'none';
+  on(remove, 'click', async () => {
+    const ok = await confirmDialog({
+      title: 'Remove the second lock?',
+      message: 'The vault will open with the combination alone. Your authenticator app keeps the account; DIALOCK just stops asking for the code.',
+      confirmLabel: 'Remove', danger: true,
+    });
+    if (!ok) return;
+    await saveTotpLabel('');
+    t('Second lock removed');
+    onChanged?.();
+    reopen();
+  });
+
+  const confirmToggle = el('input', { type: 'checkbox', id: 'set-confirm-hidden', checked: Boolean(get().settings.confirmHiddenTab) });
+  on(confirmToggle, 'change', () => saveSettings({ confirmHiddenTab: confirmToggle.checked }));
+  const confirmRow = el('label.check', { for: 'set-confirm-hidden' }, confirmToggle,
+    ' Relock when I return to a tab I left open');
+  confirmRow.style.display = enabled ? '' : 'none';
+
+  return el('section.set-block',
+    el('h3', {}, 'Second lock (authenticator app)'),
+    status,
+    el('div.row-center', {}, toggle, remove),
+    confirmRow,
+    el('details.privacy',
+      el('summary', {}, 'What this can and cannot do'),
+      el('div.privacy-body',
+        el('p', {}, 'This gate runs entirely in your browser. There is no server, so nothing can verify a code against a stored secret — and DIALOCK never stores the secret key.'),
+        el('ul', {},
+          el('li', {}, 'It does slow someone down who knows your combination but cannot reach your phone.'),
+          el('li', {}, 'It does not make the vault harder to decrypt offline. Your combination and Argon2id still do that.'),
+          el('li', {}, 'Losing the app is recoverable: the Recovery Key still opens the vault, then remove the second lock here.'),
+          el('li', {}, 'A true server-verified second factor would require a backend. That is deliberately out of scope.'),
+        )
+      )
+    )
+  );
 }
 
 function section(title, ...children) {

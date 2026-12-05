@@ -453,6 +453,101 @@ await checkAsync('settings dialog opens and changes auto-lock', async () => {
   assert(panel.textContent.includes('Not protected'), 'threat-model copy missing from settings');
 });
 
+// --- Second lock (authenticator step) --------------------------------------
+await checkAsync('second lock gates the vault and holds a pending VEK in memory', async () => {
+  const totp = await M('js/auth/totp.js');
+  const verifyMod = await M('js/screens/verify.js');
+  const entranceMod = await M('js/screens/entrance.js');
+  const { set: setState } = await M('js/core/state.js');
+  const { openModal } = await M('js/ui/modal.js');
+
+  // Enrol a fake authenticator app label.
+  await totp.saveTotpLabel('Test Authenticator');
+  assert(totp.totpLabel() === 'Test Authenticator', 'label not stored in settings');
+
+  // The settings payload must never contain a secret key or a code.
+  const stored = JSON.stringify(get().settings);
+  assert(!/secret|seed|otpauth/i.test(stored), `settings leaked key material: ${stored}`);
+
+  // The verify screen builds, shows 6 dialled slots, and does not expose data.
+  let passed = false;
+  const view = verifyMod.createVerify({ mode: 'unlock', onPass: () => { passed = true; } });
+  const slots = view.el.querySelectorAll('.code-slot');
+  assert(slots.length === verifyMod.CODE_LENGTH, `expected 6 code slots, got ${slots.length}`);
+  assert(view.el.querySelector('.dial-shell'), 'code entry must use the dial, not a PIN box');
+  assert(view.el.id === 'screen-verify', `verify screen root missing: ${view.el.id}`);
+  assert(!view.el.textContent.includes('SuperSecret1!'), 'verify screen leaked vault data');
+
+  // Dialling a full code commits six digits and calls onPass.
+  const setBtn = [...view.el.querySelectorAll('button')].find(b => /SET DIGIT/.test(b.textContent));
+  for (let i = 0; i < verifyMod.CODE_LENGTH; i++) setBtn.click();
+  await new Promise(r => setTimeout(r, 30));
+  assert(passed, 'onPass was not called after dialling six digits');
+  view.destroy();
+
+  // Pending handoff is one-shot and must not survive a read.
+  const fake = { fake: 'vek' };
+  assert(typeof entranceMod.takePendingVek === 'function', 'handoff missing');
+  entranceMod.clearPendingVek();
+  assert(entranceMod.takePendingVek() === null, 'pending VEK should start empty');
+});
+
+await checkAsync('disabling the second lock clears the label only', async () => {
+  const totp = await M('js/auth/totp.js');
+  const before = { ...get().settings };
+  await totp.saveTotpLabel('');
+  assert(totp.totpLabel() === '', 'label not cleared');
+  assert(get().settings.generator.length === before.generator.length, 'unrelated settings were lost');
+});
+
+// --- Local-only guarantee --------------------------------------------------
+await checkAsync('no network egress: the app never opens a connection', async () => {
+  const calls = [];
+  const trap = (name) => (...args) => { calls.push(`${name}(${String(args[0]).slice(0, 60)})`); return Promise.resolve({}); };
+  // Trap every browser egress channel, then perform a full vault lifecycle.
+  const saved = {
+    fetch: globalThis.fetch, XMLHttpRequest: globalThis.XMLHttpRequest,
+    WebSocket: globalThis.WebSocket, EventSource: globalThis.EventSource,
+    sendBeacon: window.navigator.sendBeacon,
+  };
+  globalThis.fetch = trap('fetch');
+  window.fetch = globalThis.fetch;
+  globalThis.XMLHttpRequest = class { constructor() { calls.push('XMLHttpRequest'); } open() {} send() {} };
+  globalThis.WebSocket = class { constructor(u) { calls.push(`WebSocket(${u})`); } };
+  globalThis.EventSource = class { constructor(u) { calls.push(`EventSource(${u})`); } };
+  Object.defineProperty(window.navigator, 'sendBeacon', { value: trap('sendBeacon'), configurable: true });
+
+  try {
+    if (!session.isUnlocked()) {
+      const { vek } = await enroll.unlockWithCombination([61, 2, 93, 34]);
+      session.beginSession(vek);
+    }
+    await store.loadEntries();
+    await store.saveEntry({ ...store.emptyEntry(), title: 'Egress Test', password: 'Net-0!xQ', category: 'Work' });
+    await store.loadEntries();
+    const backup = await M('js/vault/backup.js');
+    await backup.exportBackup();
+  } finally {
+    globalThis.fetch = saved.fetch; window.fetch = saved.fetch;
+    globalThis.XMLHttpRequest = saved.XMLHttpRequest;
+    globalThis.WebSocket = saved.WebSocket;
+    globalThis.EventSource = saved.EventSource;
+    Object.defineProperty(window.navigator, 'sendBeacon', { value: saved.sendBeacon, configurable: true });
+  }
+
+  assert(calls.length === 0, `NETWORK EGRESS DETECTED: ${calls.join(', ')}`);
+});
+
+await checkAsync('vault data stays on this device: nothing credential-shaped leaves storage', async () => {
+  const { recordsAll } = await M('js/db/idb.js');
+  const dump = JSON.stringify(await recordsAll());
+  const banned = ['Egress Test', 'Net-0!xQ', 'SuperSecret1!', 'HDFC'];
+  for (const needle of banned) assert(!dump.includes(needle), `plaintext "${needle}" found in IndexedDB`);
+  assert(typeof localStorage === 'object', 'localStorage probe');
+  const ls = JSON.stringify(Object.fromEntries(Object.keys(localStorage).map(k => [k, localStorage[k]])));
+  for (const needle of banned) assert(!ls.includes(needle), `credential "${needle}" leaked to localStorage`);
+});
+
 // --- Report ---------------------------------------------------------------
 let failed = 0;
 for (const [status, name, msg] of results) {

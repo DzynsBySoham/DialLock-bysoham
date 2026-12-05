@@ -14,6 +14,8 @@ const DEFAULT_SETTINGS = Object.freeze({
   sound: true,
   reducedMotion: null, // null = follow OS
   generator: { length: 20, upper: true, lower: true, digits: true, symbols: true, avoidAmbiguous: true },
+  totpLabel: '',           // '' = authenticator step disabled
+  confirmHiddenTab: false, // true = require the authenticator after returning from a hidden tab
 });
 
 export function isUnlocked() { return vek !== null; }

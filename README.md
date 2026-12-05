@@ -73,12 +73,47 @@ The app itself has **zero runtime dependencies** — `npm install` is only for t
 | Control | Action |
 | --- | --- |
 | Drag the dial | Rotate; it snaps to detents with inertia |
+| Dial a 6-digit code | If you enabled the authenticator step, after the 4th combination stop |
 | Wheel | One stop per notch |
 | `←` `→` `↑` `↓` | ∓1 stop (keyboard alternative — no dragging required) |
 | `Home` / `End` | Jump to 00 / 99 |
 | **SET** | Commit the current number |
 
 ---
+
+## Your data never leaves the device
+
+This is enforced, not promised:
+
+- **No `fetch`, no `XMLHttpRequest`, no WebSocket, no beacon** anywhere in `js/` (a source scan fails the build if one appears).
+- **A test traps every egress channel** and runs a full lifecycle — unlock, save, load, encrypted backup — then asserts that *zero* connections were attempted.
+- Storage is IndexedDB on your origin, encrypted before write. Another test asserts no credential-shaped string appears in IndexedDB or `localStorage`.
+- The only network request the app ever makes is loading its own files from its own origin.
+
+Clearing site data deletes the vault. Nothing on any server can restore it — that is the trade for having no server to breach.
+
+## Optional: authenticator step (second lock)
+
+Settings → **Second lock (authenticator app)** adds a gate between you and the dial: after you turn
+your combination, DIALOCK asks for the 6-digit code from Google Authenticator, Aegis, Raivo,
+1Password or any TOTP app. You dial the code on the same dial — no PIN box.
+
+**How enrolment works without a backend.** Add the account in your app manually (*Enter a setup
+key*, 16 characters you choose, time-based). DIALOCK then asks you to dial the first code to confirm
+the app is working. A QR code is deliberately not used: it would put the secret on screen where any
+extension or camera can read it.
+
+**Be honest about what this is.** There is no server, so nothing can verify a code against a stored
+secret — and DIALOCK never stores your secret key or any code. The gate therefore:
+
+- **does** slow down someone who knows your combination but cannot reach your phone;
+- **does not** add strength to the offline encryption (that is Argon2id + your combination);
+- is **recoverable**: your Recovery Key still opens the vault, then remove the second lock in Settings;
+- only becomes a *server-verified* second factor with a backend. That is deliberately out of scope.
+
+You can also turn on **"Relock when I return to a tab I left open"** — the honest local version of
+"ask me again after a while", since a purely client-side app cannot trust its own clock to enforce
+"after a week" without also locking you out whenever you clear your browser.
 
 ## Security model — read this
 
@@ -153,7 +188,7 @@ npm test
 | `tools/secret-scan.mjs` | No `eval`, no dynamic `innerHTML`, no secrets in `localStorage`, no `Math.random` in security paths |
 | `tools/smoke-test.mjs` | 31 checks: real Argon2id known-answer vector, deterministic + salt-sensitive derivation, PBKDF2 fallback, AES-GCM wrap/unwrap, wrong-key rejection, tamper rejection, nonce uniqueness, AAD separation, dial physics, generator, typed-password estimator |
 | `tools/module-check.mjs` | Every ES module imports cleanly (catches syntax errors, missing exports, cycles) |
-| `tools/dom-test.mjs` | 25 integration checks in a real DOM: enrolment → encryption → lock/zeroize → wrong/correct/recovery unlock → combination change → backup/restore after a wipe → form validation → settings, plus a full `main.js` boot |
+| `tools/dom-test.mjs` | 29 integration checks in a real DOM: enrolment → encryption → lock/zeroize → wrong/correct/recovery unlock → combination change → backup/restore after a wipe → form validation → settings, plus a full `main.js` boot |
 
 ---
 
