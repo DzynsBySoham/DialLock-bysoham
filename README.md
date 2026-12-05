@@ -6,6 +6,8 @@ retract, and open a vault that never leaves your device.
 Vanilla **HTML5 + CSS3 + JavaScript**. No framework, no build step, no backend, no telemetry.
 AES-256-GCM encryption via Web Crypto, Argon2id key derivation, IndexedDB storage.
 
+<img src="docs/media/dial.png" width="300" alt="The combination dial: brushed steel bezel, engraved numerals, brass indicator">
+
 ---
 
 ## Deploy on Vercel
