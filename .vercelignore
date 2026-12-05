@@ -1,0 +1,9 @@
+# Source-only assets that must not be uploaded to the static deployment.
+tools/
+docs/
+.github/
+node_modules/
+package.json
+package-lock.json
+.git/
+README.md

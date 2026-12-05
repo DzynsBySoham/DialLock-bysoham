@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#0a0a0b">
+<meta name="description" content="DIALOCK — a premium mechanical vault password manager. Local-first, client-side encrypted.">
+<title>DIALOCK — Mechanical Vault</title>
+<style>
+  /* Critical paint: prevents a flash of unstyled vault before the CSS arrives. */
+  html,body{margin:0;background:#0a0a0b;color:#e8eaed}
+  #app{min-height:100vh;min-height:100dvh}
+  .fatal{padding:2.5rem;max-width:34rem;margin:0 auto;font-family:system-ui,sans-serif}
+  #toast-root{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:200}
+</style>
+<link rel="stylesheet" href="css/reset.css">
+<link rel="stylesheet" href="css/theme.css">
+<link rel="stylesheet" href="css/dial.css">
+<link rel="stylesheet" href="css/vault.css">
+<link rel="stylesheet" href="css/dashboard.css">
+<link rel="stylesheet" href="css/forms.css">
+<link rel="stylesheet" href="css/responsive.css">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+</head>
+<body>
+<div id="app" aria-live="off"></div>
+<div id="toast-root" aria-live="polite"></div>
+<div id="modal-root"></div>
+<noscript><div class="fatal"><h1>DIALOCK</h1><p>This vault requires JavaScript. It runs entirely on your device — nothing is sent anywhere.</p></div></noscript>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

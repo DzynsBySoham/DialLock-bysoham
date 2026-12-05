@@ -1,0 +1,60 @@
+/* Responsive + reduced-motion + touch ergonomics. */
+@media (max-width:900px){
+  .vault-body{grid-template-columns:1fr}
+  .entry-list{max-height:none;order:2}
+  .detail-panel{order:1;max-height:none}
+  .vault-stats{overflow-x:auto}
+}
+
+@media (max-width:640px){
+  .entrance{padding:10px;gap:10px}
+  .entrance-head{flex-wrap:wrap}
+  .wordmark{font-size:17px;letter-spacing:.28em}
+  .dial-svg{width:min(86vw,340px);height:min(86vw,340px)}
+  .dial-readout-value{font-size:38px}
+  .combo-slot{padding:6px 2px}
+  .combo-slot .slot-val{font-size:17px}
+  .combo-slot .slot-dir{display:none}
+  .entrance-console{gap:10px}
+  .instruction{font-size:12.5px}
+  .lock-plate{padding:14px}
+  .bolt{width:20px;height:20px}
+  .bolt::after{inset:5px 8px}
+  .vault{padding:10px;gap:10px}
+  .head-actions .btn{padding:8px 10px;font-size:12px}
+  .vault-stats .stat{padding:9px 12px;min-width:88px}
+  .stat-num{font-size:18px}
+  .fab{right:14px;bottom:14px;width:52px;height:52px}
+  .detail-fields{grid-template-columns:92px 1fr;font-size:12.5px}
+  .modal-panel{padding:16px;border-radius:12px}
+}
+
+/* Touch targets */
+@media (pointer: coarse){
+  .btn{min-height:46px}
+  .chip{min-height:40px}
+  .dial-svg{width:min(88vw,380px);height:min(88vw,380px)}
+}
+
+/* Very short viewports (landscape phone) */
+@media (max-height:560px) and (orientation:landscape){
+  .entrance{grid-template-rows:auto 1fr auto;gap:6px}
+  .dial-svg{width:min(56vh,300px);height:min(56vh,300px)}
+  .dial-readout-value{font-size:30px}
+  .entrance-console{gap:6px}
+}
+
+@media (prefers-reduced-motion: reduce){
+  .lock-plate.door-open{animation:none;opacity:0}
+  .vault{animation:none}
+  .dial-shell.is-pulsing .dial-svg,
+  .dial-shell.is-rejecting .dial-svg{animation:none}
+  .entrance.is-rejected{animation:none}
+  .entry-card:hover{transform:none}
+  .fab:hover{transform:none}
+}
+
+@media (prefers-contrast: more){
+  .input,.btn,.entry-card,.chip{border-color:#6b737d}
+  .instruction,.entry-sub,.muted{color:#c7ccd2}
+}

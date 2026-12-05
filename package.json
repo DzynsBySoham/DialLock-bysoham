@@ -1,0 +1,21 @@
+{
+  "name": "dialock",
+  "version": "1.0.0",
+  "private": true,
+  "description": "DIALOCK — a premium mechanical vault password manager. Local-first, client-side encrypted, vanilla HTML/CSS/JS.",
+  "type": "module",
+  "license": "MIT",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "dev": "npx --yes serve . -l 8000",
+    "start": "npm run dev",
+    "test": "node tools/secret-scan.mjs && node tools/smoke-test.mjs && node tools/module-check.mjs && node tools/dom-test.mjs",
+    "test:unit": "node tools/smoke-test.mjs",
+    "test:modules": "node tools/module-check.mjs",
+    "test:dom": "node tools/dom-test.mjs"
+  },
+  "devDependencies": {
+    "fake-indexeddb": "^6.0.0",
+    "jsdom": "^25.0.1"
+  }
+}
