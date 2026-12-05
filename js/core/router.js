@@ -28,6 +28,10 @@ export function navigate(name, params = {}) {
   current = name;
   set({ screen: name }, 'route');
   if (mountEl) mountEl.appendChild(view.el);
+  // Screens arrive rather than snap into place. The class is applied by the
+  // router so every route transition shares one motion language; the CSS holds
+  // the actual timing and is disabled under prefers-reduced-motion.
+  view.el.classList.add('screen-enter');
   emit(EV.STATE, { state: get(), patch: { screen: name }, reason: 'navigate' });
   window.scrollTo(0, 0);
 }

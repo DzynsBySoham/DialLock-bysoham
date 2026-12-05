@@ -3,6 +3,7 @@
 // copies something else first, we must not destroy their new clipboard content.
 import { toast } from './dom.js';
 import { get } from '../core/state.js';
+import { playCopy } from '../audio/sound.js';
 
 let clearTimer = null;
 let lastCopied = null;
@@ -31,6 +32,7 @@ export async function copyText(text, label = 'Copied') {
   }
 
   lastCopied = text;
+  playCopy();
   toast(`${label} — clears in ${Math.round((get().settings?.clipboardClearMs ?? 30000) / 1000)}s`);
 
   clearTimeout(clearTimer);

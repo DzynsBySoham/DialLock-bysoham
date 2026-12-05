@@ -49,7 +49,7 @@
   .vault{animation:none}
   .dial-shell.is-pulsing .dial-svg,
   .dial-shell.is-rejecting .dial-svg{animation:none}
-  .entrance.is-rejected{animation:none}
+  .lock-plate.is-rejected{animation:none}
   .entry-card:hover{transform:none}
   .fab:hover{transform:none}
 }

@@ -32,13 +32,16 @@ export function createEntrance() {
     const phase = get().phase;
 
     const dialWrap = el('div.entrance-dial');
-    const lock = el('section.lock-plate', { 'aria-label': 'Vault door' },
+    // Cavity sits behind the leaf so opening reveals depth, not a rotated card.
+    const cavity = el('div.lock-cavity', { 'aria-hidden': 'true' });
+    const leaf = el('div.plate-face', {},
       el('div.plate-bolts', { 'aria-hidden': 'true' },
         el('span.bolt.tl'), el('span.bolt.tr'), el('span.bolt.bl'), el('span.bolt.br')
       ),
       el('div.plate-rivets', { 'aria-hidden': 'true' }, ...Array.from({ length: 8 }, () => el('span.rivet'))),
       el('div.dial-mount')
     );
+    const lock = el('section.lock-plate', { 'aria-label': 'Vault door', dataset: { mech: 'idle' } }, cavity, leaf);
     dialWrap.appendChild(lock);
     lock.querySelector('.dial-mount').appendChild(dial.el);
     dial.setStop(0);
@@ -227,7 +230,8 @@ export function createEntrance() {
       setBusy(false);
       const { failed, until: nextUntil } = await recordFailure();
       playReject();
-      playRejectSequence(root.querySelector('.lock-plate') || root);
+      const plateEl = root.querySelector('.lock-plate');
+      if (plateEl) playRejectSequence(plateEl);
       dial.reject();
       setLamps('red');
       entered = [];
@@ -284,14 +288,15 @@ export function createEntrance() {
     root.querySelector('.instruction').textContent = 'Combination accepted.';
 
     const { playUnlockSequence } = await import('../anim/orchestrator.js');
-    const { playBolts } = await import('../audio/sound.js');
+    const { playBolts, playDoor } = await import('../audio/sound.js');
     const seq = playUnlockSequence(plate, {
-      onStep(step) {
-        plate.dataset.mech = step;
+      onSound(step) {
         if (step === 'pins') playBolts();
-        if (step === 'door') plate.classList.add('door-open');
+        if (step === 'hinge') playDoor();
       },
-      onComplete() {
+      onComplete: () => {
+        // The door has already revealed the dark interior; the vault screen now
+        // rises out of that darkness (see .screen-enter in vault.css).
         beginSession(vek);
         navigate('vault');
       },

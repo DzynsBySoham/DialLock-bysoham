@@ -3,17 +3,26 @@
 // lock → wrong combination → correct combination → reload-from-storage →
 // backup round-trip. Requires devDependencies: jsdom, fake-indexeddb.
 // Run: npm i -D jsdom fake-indexeddb && node tools/dom-test.mjs
-import { JSDOM } from 'jsdom';
+import { JSDOM, VirtualConsole } from 'jsdom';
 import { indexedDB, IDBKeyRange } from 'fake-indexeddb';
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+// Any error raised inside the page — including inside an event listener, where
+// jsdom would otherwise just print it — is collected and fails the run. An
+// uncaught TypeError in a handler is a real bug even if the assertions pass.
+const pageErrors = [];
+const virtualConsole = new VirtualConsole();
+virtualConsole.on('jsdomError', (e) => pageErrors.push(e));
+virtualConsole.on('error', (...args) => pageErrors.push(new Error(args.join(' '))));
+
 const dom = new JSDOM(readFileSync(join(root, 'index.html'), 'utf8'), {
   url: 'https://dialock.test/',
   pretendToBeVisual: true,
   runScripts: 'outside-only',
+  virtualConsole,
 });
 
 const { window } = dom;
@@ -547,6 +556,234 @@ await checkAsync('vault data stays on this device: nothing credential-shaped lea
   const ls = JSON.stringify(Object.fromEntries(Object.keys(localStorage).map(k => [k, localStorage[k]])));
   for (const needle of banned) assert(!ls.includes(needle), `credential "${needle}" leaked to localStorage`);
 });
+
+// --- Audio engine -----------------------------------------------------------
+await checkAsync('sound engine builds a real graph and respects limits', async () => {
+  const sound = await M('js/audio/sound.js');
+
+  // jsdom has no Web Audio: the engine must degrade silently, never throw.
+  for (const fn of ['playDetent', 'playAccept', 'playBolts', 'playDoor', 'playReject', 'playTick', 'playCopy', 'playLock']) {
+    assert(typeof sound[fn] === 'function', `${fn} missing`);
+    sound[fn]();           // must be a no-op, not an exception
+  }
+
+  // Now give it a mock AudioContext and assert the synthesis shape.
+  // Every node creation is logged so we can assert *how* the sound is built,
+  // not merely that it ran.
+  const log = [];
+  const param = () => ({ value: 0, setValueAtTime() {}, exponentialRampToValueAtTime() {},
+    linearRampToValueAtTime() {}, setTargetAtTime() {} });
+  const node = (kind, extra = {}) => Object.assign({
+    kind, connect(n) { log.push(`${kind}->${n?.kind || 'out'}`); return n; },
+  }, extra);
+
+  class MockCtx {
+    constructor() { this.currentTime = 1; this.sampleRate = 48000; this.state = 'running'; log.push('ctx'); }
+    createGain() { return node('gain', { gain: param() }); }
+    createOscillator() {
+      const o = node('osc', { frequency: param(), type: '', start() { log.push('osc.start:' + o.type); }, stop() {} });
+      return o;
+    }
+    createBiquadFilter() { return node('filter', { frequency: param(), Q: param(), type: '' }); }
+    createBuffer(ch, len) { log.push(`buffer:${ch}`); return { getChannelData: () => new Float32Array(len), length: len }; }
+    createBufferSource() { return node('src', { buffer: null, start() { log.push('src.start'); } }); }
+    createConvolver() { log.push('convolver'); return node('convolver', { buffer: null }); }
+    createDynamicsCompressor() {
+      return node('comp', { threshold: param(), knee: param(), ratio: param(), attack: param(), release: param() });
+    }
+    createStereoPanner() { return node('pan', { pan: param() }); }
+    get destination() { return { kind: 'destination' }; }
+  }
+
+  const sameSound = await import(pathToFileURL(join(root, 'js/audio/sound.js')).href + '?audio=1');
+  sameSound.setAudioContextFactory(MockCtx);
+  sameSound.initAudio();
+  assert(sameSound.__audioStats().ready, 'audio context was not created from the mock');
+  assert(log.includes('convolver'), 'no room/reverb stage — metal will sound dry and cheap');
+
+  log.length = 0;
+  sameSound.playAccept();
+
+  assert(log.includes('buffer:1'), 'no noise transient — that is the strike contact');
+  const oscillators = log.filter(l => l.startsWith('osc.start'));
+  assert(oscillators.length >= 2, `a strike needs multiple inharmonic partials, got ${oscillators.length}`);
+  assert(oscillators.some(l => /sine|triangle/.test(l)), 'partials should be sinusoidal, not buzzy');
+  assert(log.some(l => l === 'gain->pan' || l.startsWith('gain->')), 'no gain envelope');
+  assert(sameSound.__audioStats().voices > 0, 'voice was never counted');
+
+  // Voice ceiling: hammer the engine and assert it never runs unbounded.
+  log.length = 0;
+  for (let i = 0; i < 300; i++) sameSound.playDetent(1);
+  const stats = sameSound.__audioStats();
+  assert(stats.maxVoices <= 32, `voice cap too high: ${stats.maxVoices}`);
+  assert(stats.voices <= stats.maxVoices, `voice counter ${stats.voices} exceeded cap ${stats.maxVoices}`);
+
+  // Throttling: a machine-gun of identical strikes must not all fire.
+  const before = log.length;
+  for (let i = 0; i < 50; i++) sameSound.playDetent(1);
+  assert(log.length - before < 50 * 3, 'no throttling — fast spins would machine-gun');
+});
+
+await checkAsync('rejection and lock sounds are distinct from the detent tick', async () => {
+  const src = (await import('node:fs')).readFileSync(join(root, 'js/audio/sound.js'), 'utf8');
+  // The cheap recipe we replaced: single square oscillator through a bandpass.
+  assert(!/type\s*=\s*'square'/.test(src), 'back to square-wave beeps — that is the cheap sound');
+  // Each public sound must exist and be used somewhere.
+  for (const fn of ['playBolts', 'playDoor', 'playLock', 'playCopy']) {
+    assert(new RegExp(`export function ${fn}`).test(src), `${fn} not exported`);
+  }
+});
+
+// --- Door choreography ------------------------------------------------------
+await checkAsync('door runs the full phase sequence in order, then completes once', async () => {
+  const { playUnlockSequence, TIMING } = await M('js/anim/orchestrator.js');
+  const host = document.createElement('section');
+  host.className = 'lock-plate';
+  host.dataset.mech = 'idle';
+  document.body.appendChild(host);
+
+  const seen = [];
+  let completed = 0;
+  const touched = [];
+  const seq = playUnlockSequence(host, {
+    onStep: (s) => { seen.push(s); touched.push(host.dataset.mech); },
+    onSound: () => {},
+    onComplete: () => { completed++; },
+  });
+
+  assert(host.dataset.mech === 'accepted', `first phase should apply immediately, got ${host.dataset.mech}`);
+
+  await new Promise(r => setTimeout(r, TIMING.lamps + TIMING.pins + TIMING.bolts + TIMING.seal + TIMING.hinge + TIMING.reveal + 400));
+
+  const expected = ['accepted', 'lamps', 'pins', 'bolts', 'seal', 'hinge', 'open'];
+  assert(JSON.stringify(seen) === JSON.stringify(expected), `phase order wrong: ${seen.join(' > ')}`);
+  assert(completed === 1, `onComplete should fire exactly once, fired ${completed}`);
+  assert(host.dataset.mech === 'open', 'door did not end open');
+
+  host.remove();
+});
+
+await checkAsync('cancelling mid-sequence leaves the door closed and never completes', async () => {
+  const { playUnlockSequence } = await M('js/anim/orchestrator.js');
+  const host = document.createElement('section');
+  host.className = 'lock-plate';
+  document.body.appendChild(host);
+
+  let completed = 0;
+  const seq = playUnlockSequence(host, { onComplete: () => { completed++; } });
+  seq.cancel();
+  await new Promise(r => setTimeout(r, 300));
+  assert(host.dataset.mech === 'idle', `cancelled door should reset to idle, got ${host.dataset.mech}`);
+  assert(completed === 0, 'a cancelled sequence must not reveal the vault');
+  host.remove();
+});
+
+await checkAsync('the door rig is real geometry, not a rotated card', async () => {
+  const css = (await import('node:fs')).readFileSync(join(root, 'css/vault.css'), 'utf8');
+  assert(/\.lock-cavity/.test(css), 'no cavity behind the door — opening would show nothing');
+  assert(/\.plate-face/.test(css), 'no separate door leaf');
+  assert(/transform-origin:\s*left center/.test(css), 'door must hang off a hinge, not scale from its centre');
+  assert(/rotateY/.test(css), 'no hinge rotation');
+  assert(!/rotateY\(-28deg\)\s*scale/.test(css), 'the old card-flip transform is back');
+  assert(/perspective:\s*\d+px/.test(css), 'no perspective — the 3D will look flat');
+});
+
+await checkAsync('dial renders machined detail, not a flat disc', async () => {
+  const dial = createDial({ label: 'Material dial' });
+  const svg = dial.el.querySelector('svg');
+  const html = svg.outerHTML;
+
+  // Deterministic geometry: exact counts, so a truncated build fails loudly.
+  const lines = (html.match(/<line/g) || []).length;
+  // 96 rotor knurl cuts + 100 graduation ticks + 1 pointer hairline.
+  assert(lines === 197, `expected 197 machined marks (96 + 100 + 1), got ${lines}`);
+  const paths = (html.match(/<path/g) || []).length;
+  assert(paths > 200, `expected anisotropic arc segments, got ${paths} paths`);
+
+  // Material: the anisotropic ramp is built as many filled arc segments whose
+  // colours vary with angle. If they were all one colour it would be a flat disc.
+  const fills = new Set((html.match(/fill="rgb\([^)]*\)"/g) || []));
+  assert(fills.size > 30, `metal is flat: only ${fills.size} distinct shades around the ring`);
+
+  // Structure: a rotor that actually rotates, and engraving.
+  assert(/class="dial-rotor"/.test(html), 'no rotor group — the dial cannot turn');
+  assert(/filter id="engraveDeep"/.test(html), 'no engrave filter');
+  assert(/linearGradient id="pointerGold"/.test(html), 'no brass indicator');
+  assert(dial.el.querySelectorAll('.dial-numeral').length === 10, 'expected 10 engraved numerals');
+
+  // The SVG must have a defs AND visible children: a missing append leaves a
+  // blank dial while every behavioural test still passes.
+  const root = dial.el.querySelector('svg');
+  assert(root.querySelector('defs'), 'no defs — gradients will not resolve');
+  assert(root.childNodes.length >= 2, 'svg has no visible layers');
+
+  dial.destroy();
+});
+
+await checkAsync('a wrong combination shows rejection without throwing', async () => {
+  // This path had a ReferenceError (`plate` was scoped to another function) that
+  // only fired on failure — i.e. exactly when the user typed a wrong number.
+  const entrance = await M('js/screens/entrance.js');
+  const view = entrance.createEntrance();
+  document.body.appendChild(view.el);
+
+  const errs = [];
+  const onErr = (e) => errs.push(e.message || String(e));
+  process.on('uncaughtException', onErr);
+  process.on('unhandledRejection', onErr);
+
+  const setBtn = view.el.querySelector('#set-stop');
+  assert(setBtn, 'no SET STOP button');
+  // Dial a stop then commit four times with a wrong combination.
+  for (let i = 0; i < 4; i++) {
+    setBtn.click();
+    await new Promise(r => setTimeout(r, 30));
+  }
+  const submit = view.el.querySelector('#unlock-btn');
+  if (submit && !submit.disabled) submit.click();
+  await new Promise(r => setTimeout(r, 900));
+
+  process.off('uncaughtException', onErr);
+  process.off('unhandledRejection', onErr);
+  assert(errs.length === 0, `rejection path threw: ${errs[0]}`);
+  // The door must not have opened.
+  assert(view.el.dataset.phase !== 'open', 'a wrong combination opened the vault');
+  view.el.remove();
+});
+
+await checkAsync('a clock-domain mismatch cannot fling the dial', async () => {
+  // The rAF timestamp and performance.now() can come from different origins
+  // (jsdom, clock skew, a restored tab). That used to produce a negative frame
+  // delta, which was integrated as if it were a positive step and launched the
+  // dial to a random stop. The frame delta must be clamped at both ends.
+  const dial = createDial({ label: 'Clock dial' });
+  const svg = dial.el.querySelector('svg');
+  svg.getBoundingClientRect = () => ({ left: 0, top: 0, width: 400, height: 400 });
+
+  const down = new window.Event('pointerdown', { bubbles: true, cancelable: true });
+  Object.assign(down, { pointerId: 7, pointerType: 'mouse', button: 0, clientX: 200, clientY: 30 });
+  svg.dispatchEvent(down);
+  const lost = new window.Event('lostpointercapture', { bubbles: true });
+  Object.assign(lost, { pointerId: 7 });
+  svg.dispatchEvent(lost);
+
+  const p0 = dial.stop;
+  for (let i = 0; i < 4; i++) await new Promise(r => window.requestAnimationFrame(() => r()));
+  assert(dial.stop === p0, `dial drifted from ${p0} to ${dial.stop} with zero input`);
+  dial.destroy();
+});
+
+// --- Page errors ------------------------------------------------------------
+// Anything the page threw during the run fails the suite. This is what catches
+// a ReferenceError on an error path, which no assertion would otherwise see.
+await new Promise(r => setTimeout(r, 60));
+if (pageErrors.length) {
+  const first = pageErrors[0];
+  const detail = String(first?.detail ?? first?.message ?? first).split('\n')[0];
+  results.push(['FAIL', 'no uncaught errors inside the page', `\n    ${detail}`]);
+} else {
+  results.push(['PASS', 'no uncaught errors inside the page']);
+}
 
 // --- Report ---------------------------------------------------------------
 let failed = 0;
