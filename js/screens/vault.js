@@ -8,7 +8,7 @@ import { openEntryForm } from './entryForm.js';
 import { openGenerator } from './generatorScreen.js';
 import { openSettings } from './settings.js';
 import { confirmDialog } from '../ui/modal.js';
-import { playTick } from '../audio/sound.js';
+import { playTick, playLock, playCopy } from '../audio/sound.js';
 import { on as busOn, EV } from '../utils/bus.js';
 
 const state = { selectedId: null };
@@ -104,7 +104,11 @@ export function createVault() {
       renderDetail(null);
       return;
     }
-    replace(list, ...items.map(e => card(e)));
+    replace(list, ...items.map((e, i) => {
+      const node = card(e);
+      node.style.setProperty('--i', String(Math.min(i, 12)));
+      return node;
+    }));
     const sel = items.find(e => e.id === state.selectedId) || items[0];
     renderDetail(sel);
   };
@@ -201,7 +205,7 @@ export function createVault() {
   }
 
   on(searchInput, 'input', (e) => { set({ search: e.target.value }); renderList(); });
-  on(root.querySelector('#lock-btn'), 'click', () => endSession('manual'));
+  on(root.querySelector('#lock-btn'), 'click', () => { playLock(); endSession('manual'); });
   on(root.querySelector('#settings-btn'), 'click', () => openSettings(refresh));
   on(root.querySelector('#gen-btn'), 'click', () => openGenerator());
   on(addBtn, 'click', () => openEntryForm(null, refresh));

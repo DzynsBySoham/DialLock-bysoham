@@ -1,36 +1,70 @@
 /* Dial: machined steel, engraved numerals, no neon. */
-.dial-shell{display:flex;flex-direction:column;align-items:center;gap:10px;width:100%}
+
+/* Motion tokens live in theme.css (--ease-*, --dur-*). */
+
+.dial-shell{display:flex;flex-direction:column;align-items:center;gap:14px;width:100%}
 .dial-svg{width:min(78vw,420px);height:min(78vw,420px);touch-action:none;cursor:grab;
   overscroll-behavior:contain;
-  filter:drop-shadow(0 22px 40px rgba(0,0,0,.75));user-select:none;-webkit-user-select:none}
+  filter:drop-shadow(0 26px 46px rgba(0,0,0,.8));
+  user-select:none;-webkit-user-select:none;-webkit-user-drag:none;
+  transition:filter var(--dur-3) var(--ease-out)}
 .dial-svg:active{cursor:grabbing}
-.dial-svg:focus-visible{outline:2px solid var(--brass);outline-offset:6px;border-radius:50%}
-.dial-numeral{font-family:var(--font-sans);font-size:13px;font-weight:600;fill:#d7dce2;letter-spacing:.5px;
-  paint-order:stroke;stroke:#000;stroke-width:2.5px;stroke-opacity:.55}
-.dial-rotor{transition:filter .2s}
+.dial-svg:focus-visible{outline:2px solid var(--brass);outline-offset:8px;border-radius:50%}
+/* Light gathers on the dial while it is being turned: the surface "wakes up". */
+.dial-shell.is-turning .dial-svg{filter:drop-shadow(0 30px 54px rgba(0,0,0,.85)) brightness(1.06)}
 
-.dial-readout{display:flex;flex-direction:column;align-items:center;gap:2px;min-height:74px}
-.dial-readout-label{font-size:9px;letter-spacing:.28em;color:var(--text-dim)}
-.dial-readout-value{font-size:46px;line-height:1;font-weight:700;color:#e9edf2;
-  text-shadow:0 1px 0 #000,0 0 18px rgba(255,255,255,.07);
+.dial-numeral{font-family:var(--font-sans);font-size:13px;font-weight:600;
+  fill:#c6ccd4;letter-spacing:.4px;
+  paint-order:stroke;stroke:#000;stroke-width:2.5px;stroke-opacity:.45}
+/* Numerals sit on the fixed face; the rotor turns beneath them, as on a real dial. */
+.dial-rotor{will-change:transform}
+
+/* --- Readout --------------------------------------------------------------
+   The number is the one piece of data that matters, so it gets the only large
+   type on the screen. Labels above it are set small and wide-tracked so they
+   read as machine engraving rather than as UI copy. */
+.dial-readout{display:flex;flex-direction:column;align-items:center;gap:4px;min-height:82px}
+.dial-readout-label{font-size:9px;letter-spacing:.30em;color:#767c85;font-weight:500}
+.dial-readout-value{font-size:48px;line-height:.95;font-weight:650;color:#eef1f5;
+  letter-spacing:-.02em;
+  text-shadow:0 1px 0 #000,0 0 22px rgba(255,255,255,.06);
+  font-variant-numeric:tabular-nums;
+  transition:color var(--dur-2) var(--ease-out)}
+.dial-readout-sub{font-size:10px;letter-spacing:.22em;color:var(--brass);font-weight:600}
+.dial-direction{font-size:11px;letter-spacing:.18em;color:#767c85;min-height:16px;
   font-variant-numeric:tabular-nums}
-.dial-readout-sub{font-size:10px;letter-spacing:.2em;color:var(--brass)}
-.dial-direction{font-size:11px;letter-spacing:.18em;color:var(--text-dim);min-height:16px}
 .dial-direction[data-dir="1"]{color:#8fd6a8}
 .dial-direction[data-dir="-1"]{color:#e0c08a}
-.dial-hint{font-size:12px;color:#6d737c;text-align:center;max-width:280px}
+.dial-hint{font-size:12px;line-height:1.5;color:#6d737c;text-align:center;max-width:300px}
 
-.dial-shell.is-pulsing .dial-svg{animation:detentBump .28s ease-out}
-@keyframes detentBump{
+/* --- Feedback -------------------------------------------------------------
+   Detent: a 6 ms mechanical jolt, not a soft pulse. Real hardware does not ease
+   into a stop — it hits it and settles. Amplitudes are sub-pixel on purpose:
+   anything larger reads as a toy. */
+.dial-shell.is-pulsing .dial-svg{animation:detentHit 220ms var(--ease-hit)}
+@keyframes detentHit{
   0%{transform:scale(1)}
-  35%{transform:scale(1.012)}
+  8%{transform:scale(1.009) translateZ(0)}
+  30%{transform:scale(.9985)}
+  55%{transform:scale(1.0025)}
   100%{transform:scale(1)}
 }
-.dial-shell.is-rejecting .dial-svg{animation:rejectTurn .6s cubic-bezier(.36,.07,.19,.97)}
+
+/* Rejection: the whole assembly takes one hit and damps out. Three oscillations,
+   decreasing fast — not a symmetric wobble. */
+.dial-shell.is-rejecting .dial-svg{animation:rejectTurn 620ms var(--ease-out)}
 @keyframes rejectTurn{
-  0%,100%{transform:rotate(0)}
-  20%{transform:rotate(-3.2deg)}
-  45%{transform:rotate(2.4deg)}
-  70%{transform:rotate(-1.2deg)}
-  85%{transform:rotate(.6deg)}
+  0%{transform:rotate(0)}
+  12%{transform:rotate(-3.2deg)}
+  38%{transform:rotate(1.9deg)}
+  62%{transform:rotate(-.8deg)}
+  84%{transform:rotate(.25deg)}
+  100%{transform:rotate(0)}
+}
+
+@media (prefers-reduced-motion: reduce){
+  .dial-shell.is-pulsing .dial-svg,
+  .dial-shell.is-rejecting .dial-svg,
+  .dial-shell.is-turning .dial-svg{animation:none;filter:drop-shadow(0 26px 46px rgba(0,0,0,.8))}
+  .dial-rotor{will-change:auto}
 }

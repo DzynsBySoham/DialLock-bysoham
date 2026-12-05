@@ -144,9 +144,31 @@ while the dial shows the intended number — an explicit commit, so a fling neve
 by accident. `Reset` clears all four. The release-time fallback of an earlier draft was dropped
 because it made accidental commits possible.
 
-**Feedback.** Per-detent synthesised click (Web Audio, pitch jittered), a 1.2% scale pulse on
-commit, a heavier thunk on accept, a two-grind rejection on failure, and a dial kick plus plate
-shake on rejection.
+**Feedback.** Every sound is synthesised at runtime from oscillators, filters and generated
+noise — there are no audio assets, and nothing is fetched. A cue is built from two parts: a
+1–4 ms broadband noise transient (the contact between two surfaces) and a set of *inharmonic*
+resonant modes that decay at different rates (the metal). Harmonic tones are deliberately not
+used for mechanical hits; a pure tone through a filter is what makes synthesised UI sound cheap.
+
+- **Detent:** strength tracks angular speed, so a slow turn ticks soft and dark and a fast spin is
+  brighter and harder. Pitch and partial tuning drift slightly per strike, so no two clicks are
+  identical. A per-key minimum gap throttles retriggering during a fast spin, and a global voice
+  cap (28) bounds the graph.
+- **Committing a stop:** a heavier body with a short high component — metal on metal, not a drum.
+- **Bolts retracting:** irregularly spaced ratchet clicks over a low mechanical slide. Irregular
+  spacing is what stops it sounding programmed.
+- **Hinge/door:** low mass, a narrow wandering creak band, long decay.
+- **Rejection:** a damped, dead thud. Intentionally unsatisfying.
+- **Master chain:** every voice reaches destination through a soft compressor/limiter, with a
+  short procedurally generated room so the metal has somewhere to ring. Nothing is a raw
+  connection to `destination`.
+
+Visually the same events are a sub-pixel scale pulse (detent), a heavier settle (commit), and one
+damped kick of the door (rejection) — see §11.
+
+**Reduced motion also reduces sound detail** (single partial, no room send, no stereo movement)
+without changing the user's sound on/off setting. Sound is always optional and the UI never
+depends on it.
 
 **Keyboard and non-drag alternatives** (all first-class, not fallbacks):
 `ArrowLeft/ArrowRight/ArrowUp/ArrowDown` = ∓1 stop, `Home/End` = 0/99, `±1` buttons beside SET, and
@@ -354,8 +376,8 @@ Every interaction below has an action, a visual response, a functional result, a
 | --- | --- | --- | --- | --- | --- |
 | Dial drag | Pointer down + move | Rotor follows shortest angular delta, click per detent | `stop` updates, readout + `aria-valuenow` | Lost capture ends drag | Arrow keys, ±1 buttons |
 | Commit stop | `SET` | Pulse, thunk, slot turns green with ✓ | `entered.push(stop)` | Reset clears | Enter on focused button |
-| Reject | 4th wrong stop | Red lamps, plate shake, dial kick, grind | Attempt counted, lockout maybe armed | — | `role="alert"` message |
-| Unlock sequence | Correct combination | Green lamps → pins → bolts → door swing → light → dashboard fade | `beginSession(vek)`, route to vault | Tab hidden or error → jump straight to vault; sequence cancelable | Reduced motion: instant classes, same state |
+| Reject | 4th wrong stop | Red lamps, one damped kick of the door, dial kick, dead thud | Attempt counted, lockout maybe armed | — | `role="alert"` message |
+| Unlock sequence | Correct combination | Lamps → pins → bolts → seal (pressure) → hinge → reveal → vault rises | `beginSession(vek)`, route to vault | Tab hidden or error → jump straight to vault; sequence cancelable | Reduced motion: same states, timeline collapsed |
 | Lock | Lock button / idle / tab close | Dashboard unmounts, dial resets to 00 | VEK dropped, buffers zeroed | — | Toast explains why |
 | Card select | Click / Enter | Card border brass, shifts 2 px | Detail panel re-renders | — | `aria-label` per card, list semantics |
 | Reveal password | Reveal | `••••` → plaintext, button becomes Hide | Per-open only; resets on re-select | Lock wipes it | `aria-pressed`, `aria-controls` |
@@ -364,9 +386,32 @@ Every interaction below has an action, a visual response, a functional result, a
 | Generator | Slider/toggles | Live password re-roll, entropy estimate | Preferences saved | — | Range input is native |
 | Modal | Open / close | Scrim fades, panel scales in | Focus trapped, restored on close | Escape / scrim / ✕ all guarded | `role="dialog"`, `aria-modal` |
 
-**Reduced motion.** OS preference is honoured (and can be overridden in Settings). Under reduced
-motion, timings collapse to ≤80 ms and the door swing is replaced by an instant reveal — state
-transitions are identical, only the choreography is removed.
+**Motion language.** One token set governs every animation, defined once in `css/theme.css`:
+
+| Token | Curve | Used for |
+| --- | --- | --- |
+| `--ease-settle` | `cubic-bezier(.16,.84,.28,1)` | things arriving: screens, cards, reveals |
+| `--ease-mech` | `cubic-bezier(.62,.02,.24,1)` | things physically driven: hinge, bolts, rotor |
+| `--ease-hit` | `cubic-bezier(.2,.9,.25,1)` | impact that settles fast: detents |
+| `--dur-1`…`--dur-5` | 90 / 180 / 320 / 560 / 1200 ms | press · small · component · screen · large mechanical |
+
+No animation uses an ad-hoc duration or the default `ease`. Amplitudes are deliberately small: a
+detent is a sub-pixel jolt rather than a bounce, and a rejection is a single damped hit rather than
+a symmetric wobble. Only `transform`, `opacity` and `filter` are animated; `will-change` is set on
+the rotor alone, because it is the only element that moves every frame.
+
+**The door is real geometry, not a card flip.** `.lock-plate` contains a dark cavity and a separate
+leaf (`.plate-face`) hinged on its left edge under `perspective`. Opening runs as phases —
+`accepted → lamps → pins → bolts → seal → hinge → open` — where the leaf pressurises toward the
+viewer (`translateZ`) before it swings, bolt heads sink and rotate independently of the leaf, and a
+shadow falls into the cavity as it opens. Each phase is a `data-mech` attribute flip, so the
+sequence is CSS-driven and cancellable. On completion the vault mounts with `.screen-enter`: it
+rises out of the darkness the door just revealed, and its cards cascade with a ~38 ms stagger.
+
+**Reduced motion.** OS preference is honoured and can be overridden in Settings. Under reduced
+motion the same state changes happen on a collapsed timeline (~8% duration), transitions are
+disabled, and `will-change` is released. No information is conveyed by motion alone. Sound detail
+is reduced in step (single partial, no room send) without touching the user's sound on/off choice.
 
 ## 12. Design system
 
@@ -464,7 +509,7 @@ assets/icon.svg             Vault-dial icon
 vendor/hash-wasm/           Argon2id WASM build + MIT licence, self-hosted
 css/reset.css               Normalisation, focus-visible, reduced-motion baseline
 css/theme.css               Design tokens, buttons, chips, lamps, toasts
-css/dial.css                Dial shell, engraved numerals, detent/reject motion
+css/dial.css                Dial shell, readout typography, detent/reject motion
 css/vault.css               Door plate, bolts, rivets, opening sequence, entrance console
 css/dashboard.css           Dashboard, cards, detail panel, modals
 css/forms.css               Inputs, switches, strength meter, generator, settings
@@ -488,8 +533,9 @@ js/vault/generator.js       CSPRNG password generator + entropy estimate
 js/vault/backup.js          Encrypted export, parse/verify/restore, wipe
 js/ui/modal.js              Focus-trapped dialogs + confirm/typed-confirm
 js/ui/lock.js               pagehide/idle lock guards, cross-tab channel
-js/audio/sound.js           Synthesised detent/accept/bolts/reject/tick
-js/anim/orchestrator.js     Door sequence timing, reduced-motion handling
+js/dial/face.js             Dial geometry and material: anisotropic steel, engraving, hardware
+js/audio/sound.js           Physical-model synthesis: transient + inharmonic partials + room
+js/anim/orchestrator.js     Door phase sequencing, reduced-motion handling
 js/screens/entrance.js      Screens A/B: enrolment, unlock, lockout, recovery, door
 js/screens/vault.js         Screens D/E: dashboard, cards, detail, copy/reveal
 js/screens/entryForm.js     Screen F: add/edit with validation and guards
@@ -580,7 +626,7 @@ is the only place a lasting VEK copy exists.
 | D-06 | Lockout | 5/10/20/50 → 30 s/5 min/30 min/4 h, persisted |
 | D-07 | Auto-lock | 5 min default, plus pagehide lock and one-tab policy |
 | D-08 | Backup | Ciphertext only, checksummed, verify-before-restore; no plaintext export exists |
-| D-09 | Sounds | Synthesised Web Audio; no binary assets |
+| D-09 | Sounds | Synthesised Web Audio; no binary assets. Physical model (noise transient + inharmonic decaying partials + generated room), per-strike drift, velocity-sensitive, voice-capped. Harmonic "beeps" rejected as the cheap-sounding approach. |
 | D-10 | Build step | None. Single static tree, deployable to Vercel as-is |
 | D-11 | Passkey | Deferred to Phase 1.5 (owner decision) |
 | D-12 | Secure Notes | Deferred; per-credential notes field covers Phase 1 |
@@ -589,6 +635,8 @@ is the only place a lasting VEK copy exists.
 | D-15 | Authenticator step | Optional 6-digit TOTP gate, dialled on the dial. **No backend**, so no server verification; no secret stored, no QR. |
 | D-16 | Time-based re-auth | Rejected (untrusted client clock). "Relock on return from a hidden tab" implemented instead. |
 | D-17 | Local-only guarantee | Enforced by source scan + a DOM test that traps `fetch`/XHR/WebSocket/beacon and asserts zero calls. |
+| D-18 | Screen transitions | Router-applied `.screen-enter` rather than a hard cut; the vault rises out of the door's cavity. One shared motion-token set (`--ease-*`, `--dur-*`) so nothing animates with an ad-hoc timing. |
+| D-19 | Dial rendering | Geometry/material split into `js/dial/face.js`. SVG has no conic gradients, so anisotropic metal is built from ~120 luminance-graded arc segments — this is what makes it read as machined steel instead of a flat disc. |
 
 ## Appendix B — Open items
 

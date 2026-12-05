@@ -3,9 +3,10 @@
 import { el, on } from '../utils/dom.js';
 import {
   createDialState, applyPointerDelta, release, step, direction, angleToStop,
-  stopToAngle, DEG_PER_STOP, wrapAngle,
+  stopToAngle, DEG_PER_STOP, wrapAngle, MAX_VELOCITY,
 } from './physics.js';
 import { playDetent } from '../audio/sound.js';
+import { buildDialFace } from './face.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -43,124 +44,11 @@ export function createDial(opts = {}) {
   // Interactive dials expose a slider role, so they must not be aria-hidden.
   if (!interactive) svg.setAttribute('aria-hidden', 'true');
 
-  // --- Dial face: bezel, ticks, numerals, knurled grip, indicator -------------
-  const defs = document.createElementNS(SVG_NS, 'defs');
-  defs.append(svgFragment(`
-    <radialGradient id="faceGrad" cx="42%" cy="34%" r="72%">
-      <stop offset="0%" stop-color="#4a4f57"/>
-      <stop offset="45%" stop-color="#2b2f35"/>
-      <stop offset="100%" stop-color="#141619"/>
-    </radialGradient>
-    <linearGradient id="bezelGrad" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#9aa1aa"/>
-      <stop offset="18%" stop-color="#5c626b"/>
-      <stop offset="50%" stop-color="#33373d"/>
-      <stop offset="82%" stop-color="#5c626b"/>
-      <stop offset="100%" stop-color="#23262b"/>
-    </linearGradient>
-    <linearGradient id="knurlGrad" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#6d737c"/>
-      <stop offset="50%" stop-color="#2f3339"/>
-      <stop offset="100%" stop-color="#5a6069"/>
-    </linearGradient>
-    <filter id="softShadow" x="-30%" y="-30%" width="160%" height="160%">
-      <feDropShadow dx="0" dy="6" stdDeviation="8" flood-color="#000" flood-opacity="0.85"/>
-    </filter>`));
+  // --- Dial face ------------------------------------------------------------
+  // Geometry/material live in face.js; this file owns motion and input only.
+  const face = buildDialFace(svg, { interactive });
 
-  const g = document.createElementNS(SVG_NS, 'g');
-  g.setAttribute('filter', 'url(#softShadow)');
-  g.append(svgFragment(`
-    <circle cx="200" cy="200" r="192" fill="url(#bezelGrad)"/>
-    <circle cx="200" cy="200" r="176" fill="#0f1114"/>
-    <g id="knurl"></g>
-    <circle cx="200" cy="200" r="146" fill="url(#faceGrad)"/>
-    <circle cx="200" cy="200" r="146" fill="none" stroke="#000" stroke-opacity=".55" stroke-width="2"/>
-    <g id="ticks"></g>
-    <g id="numerals"></g>`));
-  svg.append(defs, g);
-
-  // Knurled outer grip: 120 machined teeth.
-  const knurl = g.querySelector('#knurl');
-  for (let i = 0; i < 120; i++) {
-    const a = (i / 120) * Math.PI * 2;
-    const r1 = 168, r2 = 178;
-    const line = document.createElementNS(SVG_NS, 'line');
-    line.setAttribute('x1', 200 + Math.cos(a) * r1);
-    line.setAttribute('y1', 200 + Math.sin(a) * r1);
-    line.setAttribute('x2', 200 + Math.cos(a) * r2);
-    line.setAttribute('y2', 200 + Math.sin(a) * r2);
-    line.setAttribute('stroke', i % 2 ? '#1a1d21' : '#6b717a');
-    line.setAttribute('stroke-width', '1.4');
-    line.setAttribute('stroke-opacity', i % 2 ? '.9' : '.45');
-    knurl.appendChild(line);
-  }
-  // Ticks + engraved numerals. Every 5th tick is long; numerals every 10.
-  const ticks = g.querySelector('#ticks');
-  const numerals = g.querySelector('#numerals');
-  for (let i = 0; i < 100; i++) {
-    const a = (i / 100) * Math.PI * 2 - Math.PI / 2;
-    const major = i % 5 === 0;
-    const len = major ? 20 : 10;
-    const line = document.createElementNS(SVG_NS, 'line');
-    line.setAttribute('x1', 200 + Math.cos(a) * 138);
-    line.setAttribute('y1', 200 + Math.sin(a) * 138);
-    line.setAttribute('x2', 200 + Math.cos(a) * (138 - len));
-    line.setAttribute('y2', 200 + Math.sin(a) * (138 - len));
-    line.setAttribute('stroke', major ? '#c9cfd6' : '#7c838c');
-    line.setAttribute('stroke-width', major ? '2.6' : '1.3');
-    line.setAttribute('stroke-opacity', major ? '.95' : '.6');
-    ticks.appendChild(line);
-  }
-  for (let i = 0; i < 100; i += 10) {
-    const a = (i / 100) * Math.PI * 2 - Math.PI / 2;
-    const t = document.createElementNS(SVG_NS, 'text');
-    t.setAttribute('x', 200 + Math.cos(a) * 108);
-    t.setAttribute('y', 200 + Math.sin(a) * 108);
-    t.setAttribute('text-anchor', 'middle');
-    t.setAttribute('dominant-baseline', 'central');
-    t.setAttribute('class', 'dial-numeral');
-    t.textContent = String(i).padStart(2, '0');
-    numerals.appendChild(t);
-  }
-
-  // Rotating assembly: a machined rotor with a knurled hub and a reference mark.
-  const rotor = document.createElementNS(SVG_NS, 'g');
-  rotor.setAttribute('class', 'dial-rotor');
-  rotor.append(svgFragment(`
-    <circle cx="200" cy="200" r="86" fill="url(#knurlGrad)"/>
-    <circle cx="200" cy="200" r="78" fill="none" stroke="#0c0d10" stroke-width="2"/>
-    <circle cx="200" cy="200" r="52" fill="#1a1d21" stroke="#42474e" stroke-width="1.5"/>
-    <circle cx="200" cy="200" r="30" fill="url(#faceGrad)" stroke="#000" stroke-opacity=".6"/>
-    <path d="M200 118 L206 136 L194 136 Z" fill="#d8dde3"/>
-    <path d="M200 282 L206 264 L194 264 Z" fill="#6b717a" opacity=".7"/>
-    <rect x="196" y="126" width="8" height="16" rx="1" fill="#0b0c0e" opacity=".5"/>`));
-  const drivetrain = document.createElementNS(SVG_NS, 'g');
-  drivetrain.append(svgFragment(`
-    <circle cx="200" cy="200" r="150" fill="none" stroke="#000" stroke-opacity=".35"/>
-    <g id="gripMarks"></g>`));
-  // Four machined grip pads on the rotor, rotating with it.
-  const gripMarks = drivetrain.querySelector('#gripMarks');
-  for (let i = 0; i < 4; i++) {
-    const a = (i / 4) * Math.PI * 2;
-    const x = 200 + Math.cos(a) * 92;
-    const y = 200 + Math.sin(a) * 92;
-    const c = document.createElementNS(SVG_NS, 'circle');
-    c.setAttribute('cx', x); c.setAttribute('cy', y);
-    c.setAttribute('r', '5'); c.setAttribute('fill', '#111317');
-    c.setAttribute('stroke', '#71777f'); c.setAttribute('stroke-opacity', '.45');
-    gripMarks.appendChild(c);
-  }
-  drivetrain.appendChild(rotor);
-  g.appendChild(drivetrain);
-
-  // Fixed index pointer at 12 o'clock.
-  const pointer = document.createElementNS(SVG_NS, 'g');
-  pointer.append(svgFragment(`
-    <path d="M200 40 L210 62 L190 62 Z" fill="#b08d57"/>
-    <path d="M200 44 L206 58 L194 58 Z" fill="#e0c08a"/>`));
-  g.appendChild(pointer);
-
-  // Readout under the dial.
+  // --- Readout ---------------------------------------------------------------
   // Named children: render() must never index into the DOM by position.
   const readoutValue = el('span.dial-readout-value.mono', {}, '00');
   const readoutSub = el('span.dial-readout-sub', {}, 'STOP 1 OF 4');
@@ -186,11 +74,20 @@ export function createDial(opts = {}) {
 
   function startLoop() {
     if (raf) return;
-    last = performance.now();
+    // `last` must be stamped in the SAME clock the rAF callback reports, so the
+    // first dt is measured, not assumed. Seeding it here (outside the callback)
+    // mixes clocks whenever the two are not the same origin, which produces a
+    // negative dt — and an unclamped negative dt propels the dial at enormous
+    // velocity. `last = null` means "first frame".
+    last = null;
     raf = requestAnimationFrame(loop);
   }
   function loop(now) {
-    const dt = Math.min(0.05, (now - last) / 1000);
+    // Clamp to a sane window. A frame delta can be zero, negative (clock skew,
+    // tab restore, a suspended context) or absurdly long (tab was hidden); all
+    // three must be ignored rather than integrated.
+    const raw = last === null ? 0 : (now - last) / 1000;
+    const dt = Math.min(0.05, Math.max(0, raw));
     last = now;
     const wasDragging = state.dragging;
     const res = step(state, dt);
@@ -210,7 +107,7 @@ export function createDial(opts = {}) {
   }
 
   function render() {
-    drivetrain.setAttribute('transform', `rotate(${state.angle} 200 200)`);
+    face.rotor.setAttribute('transform', `rotate(${state.angle} 200 200)`);
     readoutValue.textContent = String(state.stop).padStart(2, '0');
     const d = direction(state);
     directionBadge.textContent = d === 1 ? '↻ CW' : d === -1 ? '↺ CCW' : '—';
@@ -222,9 +119,13 @@ export function createDial(opts = {}) {
   if (interactive) {
     on(svg, 'pointerdown', (e) => {
       if (e.pointerType === 'mouse' && e.button !== 0) return;
-      svg.setPointerCapture(e.pointerId);
+      // Capture keeps the drag alive outside the SVG bounds. It is an
+      // optimisation, not a requirement: without it the drag still works, so a
+      // missing or throwing implementation must never break the pointerdown.
+      try { svg.setPointerCapture?.(e.pointerId); } catch { /* drag still works */ }
       velocitySamples = [];
       state = { ...state, dragging: true, lastPointerAngle: pointerAngle(e), velocity: 0 };
+      root.classList.add('is-turning');
       fire('dragstart', { stop: state.stop });
       e.preventDefault();
     });
@@ -239,14 +140,18 @@ export function createDial(opts = {}) {
       if (velocitySamples.length > 8) velocitySamples.shift();
       if (state.stop !== prevStop) {
         fire('stopchange', { stop: state.stop, direction: deltaSign(before, state.angle) });
-        playDetent(0.5);
+        // Strike strength tracks angular speed: a slow turn ticks softly and
+        // darkly, a fast spin is brighter and harder.
+        const speed = Math.min(1, Math.abs(state.velocity) / MAX_VELOCITY);
+        playDetent(0.3 + speed * 0.9);
       }
       render();
     });
 
     const finish = (e) => {
+      root.classList.remove('is-turning');
       if (!state.dragging) return;
-      if (svg.hasPointerCapture?.(e.pointerId)) svg.releasePointerCapture(e.pointerId);
+      try { if (svg.hasPointerCapture?.(e.pointerId)) svg.releasePointerCapture(e.pointerId); } catch { /* ignore */ }
       state = release(state);
       // Refine release velocity from the sample window.
       if (velocitySamples.length >= 2) {
@@ -270,7 +175,7 @@ export function createDial(opts = {}) {
       const dir = e.deltaY > 0 ? 1 : -1;
       const next = (state.stop + dir + 100) % 100;
       state = { ...state, dragging: false, velocity: 0, angle: stopToAngle(next), stop: next };
-      playDetent(0.35);
+      playDetent(0.45);
       render();
       fire('stopchange', { stop: next, direction: dir });
       fire('settled', { stop: next });

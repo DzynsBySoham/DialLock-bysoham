@@ -115,6 +115,23 @@ You can also turn on **"Relock when I return to a tab I left open"** — the hon
 "ask me again after a while", since a purely client-side app cannot trust its own clock to enforce
 "after a week" without also locking you out whenever you clear your browser.
 
+## Sound and motion
+
+Both are built from nothing — no audio files, no animation library, no webfont.
+
+**Sound** is synthesised as a physical model: every cue is a 1–4 ms noise transient (two surfaces
+meeting) plus a set of inharmonic partials that decay at different rates (the metal). Detent
+strength follows how fast you turn the dial, pitch drifts a little per strike, a fast spin is
+throttled so it never machine-guns, and the whole graph runs through a limiter and a small
+generated room. Toggle it in Settings; nothing in the app depends on it.
+
+**Motion** uses one token set (`--ease-settle`, `--ease-mech`, `--ease-hit`, `--dur-1…5`) so no
+element animates with an improvised timing. The door is real geometry: a leaf hinged on its left
+edge over a dark cavity, pressurising toward you, then swinging — bolts sink and rotate on their
+own, a shadow falls into the cavity, and the vault rises out of the darkness it reveals. Under
+`prefers-reduced-motion` the same states occur on a collapsed timeline and sound detail drops,
+without changing your sound on/off choice.
+
 ## Security model — read this
 
 **What DIALOCK protects.** Vault data at rest is AES-256-GCM ciphertext. The key is derived from
@@ -159,7 +176,7 @@ vercel.json         Static deployment + security headers
 js/
   main.js           Boot, router registration, lock subscriptions
   core/             state, router, non-secret prefs
-  dial/             dial.js (pointer/rAF/keyboard) + physics.js (pure maths)
+  dial/             dial.js (pointer/rAF/keyboard), face.js (geometry/material), physics.js
   auth/             combination, enrol, session, lockout, recovery
   crypto/           kdf.js (Argon2id/PBKDF2), keys.js (VEK envelope, seal/open)
   db/               idb.js — IndexedDB wrapper (meta + encrypted records)
@@ -187,8 +204,8 @@ npm test
 | --- | --- |
 | `tools/secret-scan.mjs` | No `eval`, no dynamic `innerHTML`, no secrets in `localStorage`, no `Math.random` in security paths |
 | `tools/smoke-test.mjs` | 31 checks: real Argon2id known-answer vector, deterministic + salt-sensitive derivation, PBKDF2 fallback, AES-GCM wrap/unwrap, wrong-key rejection, tamper rejection, nonce uniqueness, AAD separation, dial physics, generator, typed-password estimator |
-| `tools/module-check.mjs` | Every ES module imports cleanly (catches syntax errors, missing exports, cycles) |
-| `tools/dom-test.mjs` | 29 integration checks in a real DOM: enrolment → encryption → lock/zeroize → wrong/correct/recovery unlock → combination change → backup/restore after a wipe → form validation → settings, plus a full `main.js` boot |
+| `tools/module-check.mjs` | Every ES module imports cleanly (catches syntax errors, missing exports, cycles). Import-graph only — it does not claim to verify boot; that is the DOM suite's job |
+| `tools/dom-test.mjs` | 38 integration checks in a real DOM: enrolment → encryption → lock/zeroize → wrong/correct/recovery unlock → combination change → backup/restore after a wipe → form validation → settings, plus a full `main.js` boot. Also asserts the sound engine builds a layered graph with a limiter and voice cap, the door runs its phases in order and is cancellable, the dial renders real machined geometry, a wrong combination throws nothing, and **any uncaught error inside the page fails the run** |
 
 ---
 
